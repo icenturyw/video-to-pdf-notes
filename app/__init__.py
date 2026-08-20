@@ -8,7 +8,11 @@ from .routes import bp
 from .worker import recover_incomplete_jobs, start_worker
 
 
-def create_app() -> Flask:
+def _env_flag(name: str, default: str = "true") -> bool:
+    return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def create_app(*, start_worker_thread: bool | None = None) -> Flask:
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     app = Flask(
         __name__,
@@ -23,9 +27,12 @@ def create_app() -> Flask:
     app.config["DATABASE"] = os.path.join(base_dir, "data", "app.db")
     app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("APP_MAX_UPLOAD_BYTES", str(1024 * 1024 * 1024)))
     init_db(app.config["DATABASE"])
-    recover_incomplete_jobs(app)
     app.register_blueprint(bp)
-    start_worker(app)
+    if start_worker_thread is None:
+        start_worker_thread = _env_flag("APP_START_WORKER", "true")
+    if start_worker_thread:
+        recover_incomplete_jobs(app)
+        start_worker(app)
 
     @app.errorhandler(RequestEntityTooLarge)
     def handle_file_too_large(_exc):

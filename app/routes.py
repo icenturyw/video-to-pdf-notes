@@ -65,29 +65,26 @@ def delete_job_for_user(user_id: int, job_id: int) -> tuple[bool, str]:
     return True, "任务已删除。"
 
 
-def find_reusable_job(user_id: int, normalized_source_url: str):
+def find_reusable_job(user_id: int, normalized_source_url: str, output_mode: str | None = None):
     if not normalized_source_url:
         return None
+    query = """
+        SELECT * FROM jobs
+        WHERE user_id = ?
+          AND normalized_source_url = ?
+          AND status IN (?, ?)
+          AND notes_pdf_path != ''
+    """
+    params: list = [user_id, normalized_source_url, "completed", "completed_with_warnings"]
+    if output_mode:
+        query += " AND COALESCE(NULLIF(output_mode, ''), 'full_notes') = ?"
+        params.append(output_mode)
+    query += " ORDER BY id DESC"
     with get_conn(current_app.config["DATABASE"]) as conn:
-        jobs = conn.execute(
-            """
-            SELECT * FROM jobs
-            WHERE user_id = ?
-              AND status IN (?, ?)
-            ORDER BY id DESC
-            """,
-            (user_id, "completed", "completed_with_warnings"),
-        ).fetchall()
+        jobs = conn.execute(query, params).fetchall()
     for job in jobs:
-        candidates = {
-            (job.get("normalized_source_url") or "").strip(),
-            normalize_source_url(job.get("source_url") or ""),
-        }
-        if (
-            normalized_source_url in candidates
-            and job.get("notes_pdf_path")
-            and os.path.exists(job["notes_pdf_path"])
-        ):
+        pdf_path = job.get("notes_pdf_path") or ""
+        if pdf_path and os.path.exists(pdf_path):
             return job
     return None
 
@@ -334,8 +331,8 @@ def dashboard():
                     (work_dir, stored_path, task_name or os.path.splitext(filename)[0], job_id),
                 )
         else:
-            reusable_job = find_reusable_job(user["id"], normalized_source_url)
-            if reusable_job and (reusable_job.get("output_mode") or "full_notes") == output_mode:
+            reusable_job = find_reusable_job(user["id"], normalized_source_url, output_mode)
+            if reusable_job:
                 flash("这个链接已经生成过，已直接复用历史结果。", "success")
                 return redirect(url_for("main.job_detail", job_id=reusable_job["id"]))
             with get_conn(current_app.config["DATABASE"]) as conn:

@@ -1,0 +1,19 @@
+[Unit]
+Description=wdkns-skills Job Worker
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/wdkns-skills-web
+EnvironmentFile=-/etc/default/video-to-pdf-notes
+Environment=APP_SECRET_KEY=replace-this-in-production
+Environment=APP_DEBUG=false
+Environment=APP_START_WORKER=false
+Environment=GROQ_TRANSCRIBE_MODEL=whisper-large-v3-turbo
+ExecStart=/root/wdkns-skills-web/start-worker.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

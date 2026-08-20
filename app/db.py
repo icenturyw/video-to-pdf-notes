@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from contextlib import contextmanager
 
@@ -92,8 +93,20 @@ def dict_factory(cursor, row):
     return {col[0]: row[idx] for idx, col in enumerate(cursor.description)}
 
 
+def _connect(database_path: str) -> sqlite3.Connection:
+    parent = os.path.dirname(database_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(database_path, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
 def init_db(database_path: str) -> None:
-    conn = sqlite3.connect(database_path)
+    conn = _connect(database_path)
     conn.executescript(SCHEMA)
 
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
@@ -117,16 +130,22 @@ def init_db(database_path: str) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_source_assets_url ON source_assets(normalized_source_url)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_jobs_user_url_status_mode ON jobs(user_id, normalized_source_url, status, output_mode)"
+    )
     conn.commit()
     conn.close()
 
 
 @contextmanager
 def get_conn(database_path: str):
-    conn = sqlite3.connect(database_path)
+    conn = _connect(database_path)
     conn.row_factory = dict_factory
     try:
         yield conn
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()

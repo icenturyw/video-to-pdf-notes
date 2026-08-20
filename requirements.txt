@@ -1,6 +1,8 @@
 Flask>=3.0
 Werkzeug>=3.0
 requests>=2.31
-weasyprint>=62.0
-fpdf2>=2.7
 cryptography>=42.0
+numpy>=1.26
+Pillow>=10.0
+yt-dlp>=2024.1
+gunicorn>=22.0; sys_platform != "win32"

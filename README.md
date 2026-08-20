@@ -1,116 +1,121 @@
 # video-to-pdf-notes
 
-这是一个把 `wdkns/wdkns-skills` 服务化后的 Web 服务。它支持把视频链接或上传视频转换成可浏览的 HTML / PDF 讲义，并提供登录、任务队列、缓存复用和用户级模型配置。
+把 YouTube / Bilibili 链接或本地视频，转成可在浏览器里看的中文 HTML / PDF 讲义。面向个人自用：本地或一台机器上登录、丢链接、后台出稿。
 
 主要能力：
 
-- 浏览器访问的 Web 界面
-- 用户注册 / 登录
-- 每个用户独立保存模型 API 配置
-- 粘贴 YouTube / Bilibili 链接后创建后台转换任务
-- 上传本地视频文件后创建后台转换任务
-- 任务完成后直接在浏览器内查看 HTML / PDF
-- 支持 PDF 库、任务重命名、删除、取消和重跑
+- 浏览器访问的 Web 界面，支持注册 / 登录
+- 每个用户独立保存 OpenAI 兼容模型配置
+- 粘贴 YouTube / Bilibili 链接，或上传本地视频
+- 后台队列处理：元数据、字幕/转写、讲义、HTML / PDF
+- 任务完成后直接在浏览器内预览
+- PDF 库、任务重命名、删除、取消、复用重生成和完整重跑
 
-## 当前实现范围
+## 当前实现
 
-当前版本已经包含：
-
-- `yt-dlp` 抓取视频元数据
-- 尝试抓取字幕，失败后回退到 Groq Whisper API 转写
-- 分段生成讲义，支持长视频
-- 关键帧抽取、去重、黑屏过滤和按章节插图
+- `yt-dlp` 抓取视频元数据；字幕优先中文官方轨道，没有字幕再走 Groq Whisper
+- 字幕和转写保留时间戳；有视频章节时按章节切分讲义，标题跟随章节名
+- 同一路低分辨率视频同时用于转写和抽帧，用完删除中间音视频
+- 关键帧去重、黑屏过滤，并按章节时间范围插图
 - 调用用户配置的 OpenAI 兼容接口生成结构化中文讲义
-- 生成 HTML 和 PDF，并提供浏览器内预览
-- 任务状态、日志、取消、删除、复用重生成和完整重跑
-- PDF 库与多种排序方式
+- HTML 始终生成；PDF 由本机 `xelatex` 编译，未安装则只出 HTML
+- SQLite（WAL）保存用户、任务和链接级缓存；缓存目录用稳定 sha256，重启不会换路径
+- 转换流水线在 `app/pipeline/`：`urls`、`media`、`transcript`、`notes`、`frames`、`render`、`job`
 
-与原始 skill 的设计目标相比，仍然可以继续补：
+## 系统依赖
 
-- OCR / VLM 驱动的更智能选图
-- 更细粒度的章节与时间轴对齐
-- 更强的管理后台与配额系统
-- 外部 API 与对象存储
+Python 包见 `requirements.txt`（含 `numpy`、`Pillow`、`yt-dlp`；Linux 生产另含 `gunicorn`）。还需要：
+
+- `ffmpeg` / `ffprobe`：音频预处理、切片、关键帧
+- `yt-dlp`：元数据、字幕、低分辨率视频（也可 pip 安装）
+- `xelatex`：编译 PDF。没有也能用 HTML
+
+Linux 可用 TeX Live（`texlive-xetex` + Fandol 等中文字体）。Windows 可用 MiKTeX，见 `INSTALL_WINDOWS.md`。
 
 ## 运行方式
 
+### 本地开发
+
 ```bash
-cd /root/wdkns-skills-web
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python3 run.py
+python3 run.py               # Windows 也可用 start.bat
 ```
 
-默认监听：
+默认：
 
 ```text
-http://0.0.0.0:8000
+http://127.0.0.1:8000
 ```
 
-生产环境建议：
+`python run.py` / `start.bat` 会在同一进程里跑后台任务线程，适合自己用。
+
+常用环境变量：
 
 ```bash
 export APP_SECRET_KEY='replace-this-in-production'
-export APP_HOST='0.0.0.0'
-export APP_PORT='8765'
+export APP_HOST='127.0.0.1'
+export APP_PORT='8000'
 export APP_DEBUG='false'
 export GROQ_API_KEY='your-groq-api-key'
-python3 run.py
 ```
 
-## systemd 自启动
+### 拆开 Web 和 Worker（可选）
 
-仓库中已经包含：
-
-- `start.sh`
-- `wdkns-skills-web.service`
-
-默认端口为 `8765`，避免和现有 `8000` 端口冲突。
-
-生产环境建议通过 `/etc/default/video-to-pdf-notes` 注入密钥与代理配置，例如：
+长时间跑、或希望 Web 多进程时，可以拆成两个进程：
 
 ```bash
-APP_SECRET_KEY=replace-this-in-production
-GROQ_API_KEY=your-groq-api-key
-HTTP_PROXY=http://127.0.0.1:7890
-HTTPS_PROXY=http://127.0.0.1:7890
-NO_PROXY=127.0.0.1,localhost,::1
+export APP_START_WORKER=false
+./start.sh          # Gunicorn Web
+./start-worker.sh   # 后台任务
 ```
+
+对应 systemd 单元：`wdkns-skills-web.service`、`wdkns-skills-worker.service`。只启动 Web 时任务会停在队列里。默认端口 `8765`。
+
+生产环境可通过 `/etc/default/video-to-pdf-notes` 注入密钥和代理。
 
 ## 配置说明
 
-登录后进入“用户配置”页面，可保存：
+登录后打开「用户配置」：
 
 - `API Base URL`，例如 `https://api.openai.com/v1`
 - `模型名`
-- `API Key`
-- 自定义 `System Prompt`
+- `API Key`（用应用密钥派生的 Fernet key 加密后写入 SQLite）
+- 自定义 `System Prompt`（留空则用内置讲义提示词）
 
-`API Key` 会使用应用密钥派生出的 Fernet key 加密后保存到本地 SQLite。
+转写使用服务端环境变量 `GROQ_API_KEY`，可在配置页做自检。
 
 ## 数据目录
 
-运行时数据默认保存在：
+运行时数据在 `data/`（不要提交到 Git）：
 
-- 数据库：`data/app.db`
-- 每个任务的产物：`data/jobs/<user_id>/<job_id>/`
+- 数据库：`data/app.db`（以及 WAL 文件）
+- 任务产物：`data/jobs/<user_id>/<job_id>/`
+- 链接缓存：`data/assets/<hash>/`
 
-其中通常会包含：
+任务目录通常包含：
 
 - `metadata.json`
-- `transcript.txt`
-- `notes.html`
-- `notes.pdf`
+- `transcript.txt`（带 `[mm:ss]` 时间戳时，讲义会按章节/时间对齐）
+- `cover.jpg`
+- `frames/`（含 `meta.json` 时间轴）
+- `notes.html` / `notes.pdf` 以及编译用的 `.tex`
 
-`data/` 属于运行时目录，不建议提交到 Git。
+`audio.*`、`audio-transcribe*.mp3`、`frame-source.*` 会在用完后删除。上传原视频留在 `uploads/`。
 
-## 后续扩展建议
+## 测试
 
-如果你要把它变成真正的生产级服务，下一步建议按这个顺序补：
+```bash
+python -m unittest discover -s tests
+```
 
-1. 将 Web 与 worker 彻底拆进程。
-2. 加对象存储，把 PDF 与截图文件移出本地磁盘。
-3. 接入 OCR / VLM 进一步提升图片选择质量。
-4. 增加管理后台、配额统计和告警。
-5. 提供稳定的外部 API 和分享链接能力。
+覆盖 URL 归一化、字幕排序与时间戳解析、章节切分、讲义合并、缓存哈希、中间文件清理、任务领取等。
+
+## 可选后续
+
+个人自用已经够用。如果还要改，更值得动体验和稿件质量，而不是多租户基建：
+
+- OCR / VLM 进一步提升选图
+- 任务列表筛选与分页
+- 取消任务时真正停掉 `ffmpeg` / `yt-dlp`

@@ -11,6 +11,7 @@ Environment=APP_SECRET_KEY=replace-this-in-production
 Environment=APP_HOST=0.0.0.0
 Environment=APP_PORT=8765
 Environment=APP_DEBUG=false
+Environment=APP_START_WORKER=false
 Environment=GROQ_TRANSCRIBE_MODEL=whisper-large-v3-turbo
 ExecStart=/root/wdkns-skills-web/start.sh
 Restart=always
