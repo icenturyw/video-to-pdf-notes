@@ -1,5 +1,9 @@
 # video-to-pdf-notes
 
+[![CI](https://github.com/icenturyw/video-to-pdf-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/icenturyw/video-to-pdf-notes/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+
 把 YouTube / Bilibili 链接或本地视频，转成可在浏览器里看的中文 HTML / PDF 讲义。面向个人自用：本地或一台机器上登录、丢链接、后台出稿。
 
 主要能力：
